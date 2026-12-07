@@ -96,6 +96,11 @@ table{border-radius:10px;overflow:hidden}th{background:rgba(42,122,100,.12)}
 .clk.bad{border-color:#e5484d}
 button.link{background:transparent;border:0;color:var(--ac);font-weight:600;padding:4px 6px}
 .dash{color:var(--mu);font-weight:700;padding:0 1px}
+.lanes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.lane{border-radius:10px;padding:8px 10px;font-weight:700;font-size:13px;border:1px dashed var(--bd);background:var(--bg);min-height:36px}
+.lane.has{border-style:solid;background:rgba(42,122,100,.14);border-color:var(--ac)}
+.lane.over{background:var(--ac);color:#fff;border-color:var(--ac)}
+.lane .n{font-weight:600;opacity:.75;margin-left:4px}
 .loose{border-radius:12px;padding:4px}
 .loose-h{font-size:12px;color:var(--mu);margin:2px 0 6px}
 .addf{margin-top:2px;border:1px dashed var(--bd);border-radius:12px;padding:6px}
@@ -117,7 +122,7 @@ header button{background:rgba(255,255,255,.2);color:#fff;border:0}
  <input type="date" id="date">
  <button id="vDay" class="on">Ngày</button><button id="vWeek">Tuần</button>
 </div>
-<div class="pal" id="pal"><small>Thẻ việc có sẵn — kéo vào một khung giờ (một khung có nhiều việc), hoặc thả vào «Chưa xếp giờ». Chạm thẻ để thêm vào buổi <b id="tgt">Sáng</b>.</small>
+<div class="pal" id="pal"><small>Kéo thẻ việc thả vào khung giờ (06–08, 08–10…). Một khung chứa nhiều việc. Thả vào «Chưa xếp giờ» nếu chưa chọn giờ.</small>
  <div class="chips" id="chips"></div>
  <div id="tplEdit" style="display:none;margin-top:8px;gap:6px">
   <input type="text" id="newTpl" placeholder="Thêm thẻ mới…"><button id="addTpl">Thêm thẻ</button>
@@ -203,6 +208,7 @@ const SHARED={url:"https://jsonstorage.com/Rm7k-MrgTgi32c",key:"Xg65wssBi9RKXNbS
   timer=setTimeout(push,400);
  }
  function writeDoc(p,data){
+  if(!ready)return;
   const i=p.indexOf("/"),col=p.slice(0,i),id=p.slice(i+1);
   if(!store[col])store[col]={};
   if(col==="meta"&&id==="names"){
@@ -331,7 +337,15 @@ function renderChips(){
     c.append(ch)});
 }
 async function saveTpl(a){tpls=a;renderChips();try{await db.doc("meta/templates").set({items:a})}catch(e){}}
-const FRAMES=[["06:00","08:00","06–08"],["08:00","10:00","08–10"],["10:00","12:00","10–12"],["13:00","15:00","13–15"],["15:00","17:00","15–17"],["17:00","19:00","17–19"],["19:00","21:00","19–21"]];
+const FRAME_SET={morning:[["06:00","08:00","06–08"],["08:00","10:00","08–10"],["10:00","12:00","10–12"]],afternoon:[["13:00","15:00","13–15"],["15:00","17:00","15–17"],["17:00","19:00","17–19"],["19:00","21:00","19–21"]]};
+function ensureBlock(slotObj,t1,t2){let b=slotObj.blocks.find(x=>x.t1===t1&&x.t2===t2);if(!b){b={id:uid(),t1,t2,items:[]};slotObj.blocks.push(b);slotObj.blocks.sort((a,c)=>(a.t1||"99").localeCompare(c.t1||"99"))}return b}
+function placeInFrame(dayId,slot,t1,t2,p){
+  const by=(tab!="all"&&tab!="stats")?tab:(me||"");
+  if(p.k==="tpl"){if(!p.text||!String(p.text).trim())return;mutate(dayId,d=>ensureBlock(d[slot],t1,t2).items.push({id:uid(),text:String(p.text).trim(),done:false,by,pr:"",cl:""}));return}
+  if(p.k!=="it")return;
+  if(p.id===dayId){mutate(dayId,d=>{const task=pullTask(d[p.slot],p.iid);if(task)ensureBlock(d[slot],t1,t2).items.push(task)})}
+  else{const src=getDay(p.id),task=pullTask(src[p.slot],p.iid);if(!task)return;days[K(p.id)]=src;save(p.id);mutate(dayId,d=>ensureBlock(d[slot],t1,t2).items.push(task))}
+}
 function addItem(id,slot,text,bid){if(!canWrite||!text.trim())return;const by=(tab!="all"&&tab!="stats")?tab:(me||"");mutate(id,d=>putTask(d[slot],bid,{id:uid(),text:text.trim(),done:false,by,pr:"",cl:""}))}
 function addBlock(id,slot,t1,t2){if(!canWrite)return;mutate(id,d=>{if(d[slot].blocks.some(b=>b.t1==t1&&b.t2==t2))return;d[slot].blocks.push({id:uid(),t1:t1||"",t2:t2||"",items:[]});d[slot].blocks.sort((a,b)=>(a.t1||"99").localeCompare(b.t1||"99"))})}
 function moveItem(p,dayId,slot,bid){
@@ -386,6 +400,29 @@ function slotEl(id,slot,label,cls){
   const lb=el("span",null,label);lb.style.cursor="pointer";lb.onclick=()=>{tgt=slot;$("tgt").textContent=slot=="morning"?"Sáng":"Chiều"};
   const [dx,dt]=cnt({[slot]:d[slot]},tab=="all"?undefined:tab);h.append(lb,el("span",null,dt?dx+"/"+dt:""));box.append(h);
   const see=it=>tab=="all"||(it.by||"")==tab;
+  const lanes=el("div","lanes");
+  (FRAME_SET[slot]||[]).forEach(([t1,t2,lab])=>{
+    const has=d[slot].blocks.find(b=>b.t1===t1&&b.t2===t2);
+    const n=has?has.items.filter(see).length:0;
+    const lane=el("button","lane"+(has?" has":""));lane.type="button";lane.disabled=!canWrite;
+    lane.title="Thả việc vào "+lab;
+    lane.append(document.createTextNode(lab));
+    if(n)lane.append(el("span","n",String(n)));
+    lane.onclick=()=>addBlock(id,slot,t1,t2);
+    lane.ondragover=e=>{e.preventDefault();e.stopPropagation();lane.classList.add("over")};
+    lane.ondragleave=()=>lane.classList.remove("over");
+    lane.ondrop=e=>{e.preventDefault();e.stopPropagation();lane.classList.remove("over");if(!canWrite)return;let p;try{p=JSON.parse(e.dataTransfer.getData("text/plain"))}catch(_){return}placeInFrame(id,slot,t1,t2,p)};
+    lanes.append(lane);
+  });
+  const other=el("button","lane","Khác");other.type="button";other.disabled=!canWrite;other.title="Tự gõ khung giờ";
+  const custom=el("span","tmedit");
+  const c1=clockInput("",!canWrite,"08:00"),c2=clockInput("",!canWrite,"10:00");
+  custom.append(c1,el("span","dash","–"),c2);
+  const makeCustom=()=>{const a=parseClock(c1.value),b=parseClock(c2.value);c1.classList.toggle("bad",!a);c2.classList.toggle("bad",!b);if(!a||!b)return;addBlock(id,slot,a,b);custom.classList.remove("on");other.textContent="Khác"};
+  other.onclick=()=>{const open=!custom.classList.contains("on");custom.classList.toggle("on",open);other.textContent=open?"Ẩn":"Khác";if(open)c1.focus()};
+  c2.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();makeCustom()}};
+  lanes.append(other,custom);
+  box.append(lanes);
   d[slot].blocks.forEach(b=>{
     const shown=b.items.filter(see);
     if(tab!="all"&&!shown.length)return;
@@ -405,17 +442,6 @@ function slotEl(id,slot,label,cls){
     card.append(quickAdd(id,slot,b.id,"+ thêm việc trong khung"));
     bindDrop(card,id,slot,b.id);box.append(card);
   });
-  const addf=el("div","bh addf");
-  const ps=el("select");ps.disabled=!canWrite;const o0=el("option",null,"Chọn khung");o0.value="";ps.append(o0);
-  FRAMES.forEach(([a,b,l])=>{const o=el("option",null,l);o.value=a+"|"+b;ps.append(o)});
-  const custom=el("span","tmedit");
-  const c1=clockInput("",!canWrite,"08:00"),c2=clockInput("",!canWrite,"10:00");
-  custom.append(c1,el("span","dash","–"),c2);
-  const tog=el("button","link","Tùy chỉnh");tog.type="button";tog.disabled=!canWrite;
-  tog.onclick=()=>{const open=!custom.classList.contains("on");custom.classList.toggle("on",open);tog.textContent=open?"Ẩn":"Tùy chỉnh";if(open){ps.value="";c1.focus()}};
-  const go=el("button",null,"＋ Khung");go.disabled=!canWrite;
-  go.onclick=()=>{let a="",b="";if(custom.classList.contains("on")){a=parseClock(c1.value);b=parseClock(c2.value);c1.classList.toggle("bad",!a);c2.classList.toggle("bad",!b)}else if(ps.value)[a,b]=ps.value.split("|");if(!a||!b)return;addBlock(id,slot,a,b)};
-  addf.append(ps,tog,custom,go);box.append(addf);
   const loose=el("div","loose");loose.append(el("div","loose-h","Chưa xếp giờ"));
   d[slot].loose.filter(see).forEach(it=>loose.append(taskEl(id,slot,it,"")));
   loose.append(quickAdd(id,slot,"","+ việc chưa xếp giờ"));
