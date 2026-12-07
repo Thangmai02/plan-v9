@@ -88,10 +88,13 @@ table{border-radius:10px;overflow:hidden}th{background:rgba(42,122,100,.12)}
 .block.over,.loose.over{border-color:var(--ac)}
 .bh{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
 .bh .x{margin-left:auto}
-.tm{display:inline-flex;align-items:center;background:var(--bg);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
-.tm select{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:inherit;font:700 14px/1.2 system-ui,sans-serif;padding:7px 8px;cursor:pointer;text-align:center;min-width:46px}
-.tm select:hover,.tm select:focus{background:rgba(42,122,100,.16);outline:none}
-.tm .sep{color:var(--mu);font-weight:700}
+.clkshow{font-weight:700;letter-spacing:.02em}
+.tmedit{display:none;align-items:center;gap:4px}
+.tmedit.on{display:inline-flex}
+.clk{width:64px;padding:6px 8px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:inherit;font:700 14px/1.2 system-ui,sans-serif;text-align:center}
+.clk:focus{outline:2px solid var(--ac);border-color:var(--ac)}
+.clk.bad{border-color:#e5484d}
+button.link{background:transparent;border:0;color:var(--ac);font-weight:600;padding:4px 6px}
 .dash{color:var(--mu);font-weight:700;padding:0 1px}
 .loose{border-radius:12px;padding:4px}
 .loose-h{font-size:12px;color:var(--mu);margin:2px 0 6px}
@@ -364,24 +367,19 @@ function quickAdd(dayId,slot,bid,placeholder){
   add.onkeydown=e=>{if(e.key=="Enter"){addItem(dayId,slot,add.value,bid);add.value=""}};
   return add;
 }
-function timePick(value,onChange,disabled){
-  const wrap=el("span","tm");
-  const parts=String(value||"").split(":");
-  const hh=parts[0]||"",mm=parts[1]||"";
-  const h=el("select"),m=el("select");
-  h.disabled=!!disabled;m.disabled=!!disabled;
-  h.title="Giờ";m.title="Phút";
-  const oh=el("option",null,"giờ");oh.value="";h.append(oh);
-  for(let i=0;i<24;i++){const v=String(i).padStart(2,"0");const o=el("option",null,v);o.value=v;h.append(o)}
-  const om=el("option",null,"phút");om.value="";m.append(om);
-  const mins=[];for(let i=0;i<60;i+=5)mins.push(String(i).padStart(2,"0"));
-  if(mm&&!mins.includes(mm))mins.push(mm);
-  mins.sort().forEach(v=>{const o=el("option",null,v);o.value=v;m.append(o)});
-  h.value=hh;m.value=mm;
-  const emit=()=>{if(h.value&&m.value)onChange(h.value+":"+m.value)};
-  h.onchange=emit;m.onchange=emit;
-  wrap.append(h,el("span","sep",":"),m);
-  return wrap;
+function parseClock(raw){
+  const s=String(raw||"").trim().replace(".",":").replace(/\s/g,"");
+  let h,m;
+  if(/^\d{1,2}:\d{1,2}$/.test(s))[h,m]=s.split(":");
+  else if(/^\d{3,4}$/.test(s)){h=s.slice(0,-2);m=s.slice(-2)}
+  else return "";
+  h=+h;m=+m;
+  if(h>23||m>59||h<0||m<0||Number.isNaN(h)||Number.isNaN(m))return "";
+  return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
+}
+function clockInput(value,disabled,placeholder){
+  const i=el("input");i.type="text";i.className="clk";i.placeholder=placeholder||"08:00";i.value=value||"";i.disabled=!!disabled;i.maxLength=5;i.inputMode="numeric";i.spellcheck=false;i.setAttribute("aria-label","Giờ phút");
+  return i;
 }
 function slotEl(id,slot,label,cls){
   const d=getDay(id),box=el("div","slot"),h=el("div","sh "+cls);
@@ -392,11 +390,17 @@ function slotEl(id,slot,label,cls){
     const shown=b.items.filter(see);
     if(tab!="all"&&!shown.length)return;
     const card=el("div","block"),bh=el("div","bh");
-    const t1=timePick(b.t1,v=>mutate(id,d=>{const f=d[slot].blocks.find(x=>x.id==b.id);if(f){f.t1=v;d[slot].blocks.sort((a,c)=>(a.t1||"99").localeCompare(c.t1||"99"))}}),!canWrite);
-    const t2=timePick(b.t2,v=>mutate(id,d=>{const f=d[slot].blocks.find(x=>x.id==b.id);if(f)f.t2=v}),!canWrite);
+    const label=el("span","clkshow",(b.t1||"…")+" – "+(b.t2||"…"));
+    const editor=el("span","tmedit");
+    const t1=clockInput(b.t1,!canWrite,"08:00"),t2=clockInput(b.t2,!canWrite,"10:00");
+    editor.append(t1,el("span","dash","–"),t2);
+    const edit=el("button","link","Tùy chỉnh");edit.type="button";edit.disabled=!canWrite;
+    const commit=()=>{const a=parseClock(t1.value),c=parseClock(t2.value);t1.classList.toggle("bad",!a);t2.classList.toggle("bad",!c);if(!a||!c)return;mutate(id,d=>{const f=d[slot].blocks.find(x=>x.id==b.id);if(!f)return;f.t1=a;f.t2=c;d[slot].blocks.sort((p,q)=>(p.t1||"99").localeCompare(q.t1||"99"))})};
+    edit.onclick=()=>{if(!editor.classList.contains("on")){editor.classList.add("on");label.style.display="none";edit.textContent="Xong";t1.focus();return}commit()};
+    t2.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();edit.click()}};
     const bx=el("button","x","×");bx.title="Xóa khung giờ, việc chuyển xuống Chưa xếp giờ";bx.disabled=!canWrite;
     bx.onclick=()=>mutate(id,d=>{const i=d[slot].blocks.findIndex(x=>x.id==b.id);if(i<0)return;const [gone]=d[slot].blocks.splice(i,1);d[slot].loose.push(...(gone.items||[]))});
-    bh.append(t1,el("span","dash","–"),t2,bx);card.append(bh);
+    bh.append(label,editor,edit,bx);card.append(bh);
     shown.forEach(it=>card.append(taskEl(id,slot,it,b.id)));
     card.append(quickAdd(id,slot,b.id,"+ thêm việc trong khung"));
     bindDrop(card,id,slot,b.id);box.append(card);
@@ -404,11 +408,14 @@ function slotEl(id,slot,label,cls){
   const addf=el("div","bh addf");
   const ps=el("select");ps.disabled=!canWrite;const o0=el("option",null,"Chọn khung");o0.value="";ps.append(o0);
   FRAMES.forEach(([a,b,l])=>{const o=el("option",null,l);o.value=a+"|"+b;ps.append(o)});
-  let custom1="",custom2="";
-  const c1=timePick("",v=>{custom1=v},!canWrite),c2=timePick("",v=>{custom2=v},!canWrite);
+  const custom=el("span","tmedit");
+  const c1=clockInput("",!canWrite,"08:00"),c2=clockInput("",!canWrite,"10:00");
+  custom.append(c1,el("span","dash","–"),c2);
+  const tog=el("button","link","Tùy chỉnh");tog.type="button";tog.disabled=!canWrite;
+  tog.onclick=()=>{const open=!custom.classList.contains("on");custom.classList.toggle("on",open);tog.textContent=open?"Ẩn":"Tùy chỉnh";if(open){ps.value="";c1.focus()}};
   const go=el("button",null,"＋ Khung");go.disabled=!canWrite;
-  go.onclick=()=>{let a=custom1,b=custom2;if(ps.value)[a,b]=ps.value.split("|");if(!a||!b)return;addBlock(id,slot,a,b)};
-  addf.append(ps,c1,el("span","dash","–"),c2,go);box.append(addf);
+  go.onclick=()=>{let a="",b="";if(custom.classList.contains("on")){a=parseClock(c1.value);b=parseClock(c2.value);c1.classList.toggle("bad",!a);c2.classList.toggle("bad",!b)}else if(ps.value)[a,b]=ps.value.split("|");if(!a||!b)return;addBlock(id,slot,a,b)};
+  addf.append(ps,tog,custom,go);box.append(addf);
   const loose=el("div","loose");loose.append(el("div","loose-h","Chưa xếp giờ"));
   d[slot].loose.filter(see).forEach(it=>loose.append(taskEl(id,slot,it,"")));
   loose.append(quickAdd(id,slot,"","+ việc chưa xếp giờ"));
