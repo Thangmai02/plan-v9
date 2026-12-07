@@ -79,7 +79,11 @@ button:hover{transform:translateY(-1px)}
 .slot{border-radius:12px;background:var(--bg)}
 .sh.m{color:var(--am)}.sh.a{color:var(--bl)}
 .slot:nth-child(1){border-top:3px solid var(--am)}.slot:nth-child(2){border-top:3px solid var(--bl)}
-.it{border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.it{border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.04);border-left-width:5px}
+.dots{display:inline-flex;gap:4px;align-items:center}
+.dot{width:16px;height:16px;min-width:16px;padding:0;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.dot.on{box-shadow:0 0 0 2px var(--tx)}
+.block{overflow:hidden}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--ac)}
 table{border-radius:10px;overflow:hidden}th{background:rgba(42,122,100,.12)}
 .it{flex-wrap:wrap}.tb{font-size:12px;border-radius:99px;padding:2px 8px;border:1px dashed var(--bd);color:var(--mu);cursor:pointer;white-space:nowrap}.tb.set{background:rgba(42,122,100,.14);border:0;color:var(--ac);font-weight:600}.mt{flex-basis:100%;display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mu)}
@@ -327,12 +331,17 @@ function renderTabs(){const t=$("tabs");t.textContent="";
   const mk=(id,l)=>{const b=el("button","tab"+(tab==id?" on":""),l);b.onclick=()=>{tab=id;render()};t.append(b)};
   mk("all","Timeline");mk("stats","📊 Thống kê");known().forEach(i=>{const b=el("button","tab"+(tab==i?" on":""));const av=el("span","av",(nm(i).trim()[0]||"?").toUpperCase());b.append(av,document.createTextNode(nm(i)));b.onclick=()=>{tab=i;render()};t.append(b)});
   if(canAdd){const a=el("button","tab add2","＋ Thêm người");a.onclick=()=>{showMem=!showMem;$("memEdit").style.display=showMem?"block":"none";if(showMem)$("q").focus()};t.append(a)}}
+const TASK_COLORS=["#e5484d","#f5a524","#2a7a64","#3a6fd8","#9b5de5","#e07a3d","#d4537e"];
+const LANE_COLOR={"06:00":"#e8a317","08:00":"#2a7a64","10:00":"#3a6fd8","13:00":"#e07a3d","15:00":"#9b5de5","17:00":"#d4537e","19:00":"#3aa6a0"};
+function tint(hex,a){const n=String(hex||"#2a7a64").replace("#","");const r=parseInt(n.slice(0,2),16),g=parseInt(n.slice(2,4),16),b=parseInt(n.slice(4,6),16);return "rgba("+r+","+g+","+b+","+a+")"}
+function autoColor(it){if(it.cl)return it.cl;const s=it.id||it.text||"";let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return TASK_COLORS[h%TASK_COLORS.length]}
 function renderChips(){
   const c=$("chips");c.textContent="";
   tpls.forEach((t,i)=>{
-    const ch=el("span","chip",t);ch.draggable=true;
-    ch.ondragstart=e=>e.dataTransfer.setData("text/plain",JSON.stringify({k:"tpl",text:t}));
-    ch.onclick=()=>addItem(iso(cur),tgt,t);
+    const col=TASK_COLORS[i%TASK_COLORS.length];
+    const ch=el("span","chip",t);ch.draggable=true;ch.style.background=tint(col,.16);ch.style.color=col;ch.style.borderColor=tint(col,.35);
+    ch.ondragstart=e=>e.dataTransfer.setData("text/plain",JSON.stringify({k:"tpl",text:t,cl:col}));
+    ch.onclick=()=>addItem(iso(cur),tgt,t,"",col);
     if(canTpl){const x=el("span","x","×");x.onclick=e=>{e.stopPropagation();saveTpl(tpls.filter((_,j)=>j!==i))};ch.append(x)}
     c.append(ch)});
 }
@@ -341,12 +350,12 @@ const FRAME_SET={morning:[["06:00","08:00","06–08"],["08:00","10:00","08–10"
 function ensureBlock(slotObj,t1,t2){let b=slotObj.blocks.find(x=>x.t1===t1&&x.t2===t2);if(!b){b={id:uid(),t1,t2,items:[]};slotObj.blocks.push(b);slotObj.blocks.sort((a,c)=>(a.t1||"99").localeCompare(c.t1||"99"))}return b}
 function placeInFrame(dayId,slot,t1,t2,p){
   const by=(tab!="all"&&tab!="stats")?tab:(me||"");
-  if(p.k==="tpl"){if(!p.text||!String(p.text).trim())return;mutate(dayId,d=>ensureBlock(d[slot],t1,t2).items.push({id:uid(),text:String(p.text).trim(),done:false,by,pr:"",cl:""}));return}
+  if(p.k==="tpl"){if(!p.text||!String(p.text).trim())return;mutate(dayId,d=>ensureBlock(d[slot],t1,t2).items.push({id:uid(),text:String(p.text).trim(),done:false,by,pr:"",cl:p.cl||""}));return}
   if(p.k!=="it")return;
   if(p.id===dayId){mutate(dayId,d=>{const task=pullTask(d[p.slot],p.iid);if(task)ensureBlock(d[slot],t1,t2).items.push(task)})}
   else{const src=getDay(p.id),task=pullTask(src[p.slot],p.iid);if(!task)return;days[K(p.id)]=src;save(p.id);mutate(dayId,d=>ensureBlock(d[slot],t1,t2).items.push(task))}
 }
-function addItem(id,slot,text,bid){if(!canWrite||!text.trim())return;const by=(tab!="all"&&tab!="stats")?tab:(me||"");mutate(id,d=>putTask(d[slot],bid,{id:uid(),text:text.trim(),done:false,by,pr:"",cl:""}))}
+function addItem(id,slot,text,bid,cl){if(!canWrite||!text.trim())return;const by=(tab!="all"&&tab!="stats")?tab:(me||"");mutate(id,d=>putTask(d[slot],bid,{id:uid(),text:text.trim(),done:false,by,pr:"",cl:cl||TASK_COLORS[Math.floor(Math.random()*TASK_COLORS.length)]}))}
 function addBlock(id,slot,t1,t2){if(!canWrite)return;mutate(id,d=>{if(d[slot].blocks.some(b=>b.t1==t1&&b.t2==t2))return;d[slot].blocks.push({id:uid(),t1:t1||"",t2:t2||"",items:[]});d[slot].blocks.sort((a,b)=>(a.t1||"99").localeCompare(b.t1||"99"))})}
 function moveItem(p,dayId,slot,bid){
   if(p.id==dayId){mutate(dayId,d=>{const task=pullTask(d[p.slot],p.iid);if(task)putTask(d[slot],bid,task)})}
@@ -357,7 +366,7 @@ function bindDrop(node,dayId,slot,bid){
   node.ondragleave=()=>node.classList.remove("over");
   node.ondrop=e=>{e.preventDefault();e.stopPropagation();node.classList.remove("over");if(!canWrite)return;
     let p;try{p=JSON.parse(e.dataTransfer.getData("text/plain"))}catch(_){return}
-    if(p.k=="tpl")addItem(dayId,slot,p.text,bid);else if(p.k=="it")moveItem(p,dayId,slot,bid)};
+    if(p.k=="tpl")addItem(dayId,slot,p.text,bid,p.cl);else if(p.k=="it")moveItem(p,dayId,slot,bid)};
 }
 function taskEl(dayId,slot,it,bid){
   const r=el("div","it"+(it.done?" done":""));r.draggable=canWrite;
@@ -368,10 +377,13 @@ function taskEl(dayId,slot,it,bid){
   tx.onchange=()=>mutate(dayId,d=>{const f=findTask(d[slot],it.id);if(f)f.text=tx.value});
   const x=el("button","x","×");x.onclick=()=>mutate(dayId,d=>removeTask(d[slot],it.id));
   const upd=(k,v)=>mutate(dayId,d=>{const f=findTask(d[slot],it.id);if(f)f[k]=v});
+  const col=autoColor(it);
+  r.style.background=tint(col,.18);r.style.borderColor=col;r.style.borderLeftColor=col;
+  const dots=el("span","dots");
+  TASK_COLORS.forEach(c=>{const d=el("button","dot"+(it.cl===c?" on":""));d.type="button";d.title="Đổi màu";d.style.background=c;d.disabled=!canWrite;d.onclick=e=>{e.stopPropagation();upd("cl",it.cl===c?"":c)};dots.append(d)});
   const mkS=(k,opts)=>{const z=el("select");opts.forEach(([v,l])=>{const o=el("option",null,l);o.value=v;z.append(o)});z.value=it[k]||"";z.disabled=!canWrite;z.onchange=()=>upd(k,z.value);return z};
   const mt=el("div","mt");
-  mt.append(mkS("pr",[["","Ưu tiên"],["1","🔴 Cao"],["2","🟡 TB"],["3","🟢 Thấp"]]),mkS("cl",[["","Nhãn"],["#e5484d","🟥 Đỏ"],["#f5a524","🟧 Cam"],["#2a7a64","🟩 Lá"],["#3a6fd8","🟦 Xanh"],["#9b5de5","🟪 Tím"]]));
-  if(it.cl)r.style.borderLeft="4px solid "+it.cl;
+  mt.append(mkS("pr",[["","Ưu tiên"],["1","🔴 Cao"],["2","🟡 TB"],["3","🟢 Thấp"]]),dots);
   const sel=el("select");known().concat(it.by?[]:[""]).forEach(p=>{const o=el("option",null,nm(p));o.value=p;sel.append(o)});sel.value=it.by||"";sel.disabled=!canWrite;
   sel.onchange=()=>upd("by",sel.value);
   r.append(cb,tx);if(tab=="all")r.append(sel);r.append(x,mt);return r;
@@ -405,6 +417,7 @@ function slotEl(id,slot,label,cls){
     const has=d[slot].blocks.find(b=>b.t1===t1&&b.t2===t2);
     const n=has?has.items.filter(see).length:0;
     const lane=el("button","lane"+(has?" has":""));lane.type="button";lane.disabled=!canWrite;
+    const lc=LANE_COLOR[t1]||"#2a7a64";lane.style.color=lc;lane.style.borderColor=lc;if(has)lane.style.background=tint(lc,.2);
     lane.title="Thả việc vào "+lab;
     lane.append(document.createTextNode(lab));
     if(n)lane.append(el("span","n",String(n)));
@@ -427,6 +440,7 @@ function slotEl(id,slot,label,cls){
     const shown=b.items.filter(see);
     if(tab!="all"&&!shown.length)return;
     const card=el("div","block"),bh=el("div","bh");
+    const bc=LANE_COLOR[b.t1]||"#2a7a64";card.style.borderTop="4px solid "+bc;card.style.background=tint(bc,.1);bh.style.color=bc;
     const label=el("span","clkshow",(b.t1||"…")+" – "+(b.t2||"…"));
     const editor=el("span","tmedit");
     const t1=clockInput(b.t1,!canWrite,"08:00"),t2=clockInput(b.t2,!canWrite,"10:00");
